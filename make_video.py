@@ -1,6 +1,7 @@
 """Фото-визитка: қозғалмайтын фото + баяу зум + мәтін.
 Қолдану: python3 make_video.py photo.jpg out.mp4 [voice.m4a]"""
 import subprocess, sys
+from multiprocessing import get_context
 from PIL import Image, ImageDraw, ImageFont
 photo, out = sys.argv[1:3]
 voice = sys.argv[3] if len(sys.argv) > 3 else None
@@ -31,14 +32,14 @@ def plate():
     im = Image.new("RGBA", (W, H), (255, 255, 255, 0)); d = ImageDraw.Draw(im)
     d.rounded_rectangle((70, 1480, 790, 1660), 28, fill=(255, 255, 255, 240))
     d.rounded_rectangle((100, 1512, 110, 1628), 5, fill=GREEN)
-    d.text((140, 1506), "Бақытжан", font=font("Bold", 60), fill=DARK)
+    d.text((140, 1506), "Бақтжан", font=font("Bold", 60), fill=DARK)
     d.text((140, 1588), "Дәрігер-стоматолог", font=font("Medium", 38), fill=(85, 95, 108))
     return im
 
 caps = [
- (.4, .22, caption([("Сәлеметсіздер ме!", "Bold", 88, DARK), ("Менің есімім – Бақытжан", "Medium", 62, DARK)])),
- (.25, .58, caption([("«Али Баба»", "ExtraBold", 116, RED), ("стоматологиясының", "SemiBold", 66, DARK), ("негізін қалаушымын", "SemiBold", 66, DARK)])),
- (.61, 1.1, caption([("15 жыл", "ExtraBold", 150, GREEN), ("тәжірибесі бар", "SemiBold", 66, DARK), ("дәрігер-стоматологпын", "SemiBold", 66, DARK)])),
+ (.4, .22, caption([("Сәлем!", "Bold", 120, DARK), ("Менің есімім Бақтжан", "Medium", 62, DARK)])),
+ (.25, .58, caption([("«Али-Баба»", "ExtraBold", 116, RED), ("стоматологиясының", "SemiBold", 66, DARK), ("негізін қалаушымын", "SemiBold", 66, DARK)])),
+ (.61, 1.1, caption([("15 жылдық", "ExtraBold", 130, GREEN), ("стажы бар", "SemiBold", 66, DARK), ("дәрігер-стоматологпын", "SemiBold", 66, DARK)])),
 ]
 caps[0] = (.03, .22, caps[0][2])
 card = plate()
@@ -52,14 +53,19 @@ def put(base, layer, a, dy):
 cmd = ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-"]
 cmd += ["-i", voice, "-af", "apad"] if voice else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
 cmd += ["-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p", "-c:a", "aac", "-t", str(DUR), "-movflags", "+faststart", out]
-p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
 n = round(DUR*FPS)
-for i in range(n):
+
+def frame(i):
     t = i/FPS; z = 1+.08*i/n
     fr = src.transform((W, H), Image.AFFINE, (S/z, 0, S*(X0+CX-CX/z), 0, S/z, S*(CY-CY/z)), Image.BICUBIC)
     for a, b, layer in caps:
         e = ease((t-a*DUR)/.6)
         put(fr, layer, e*min(max((b*DUR-t)/.3, 0), 1), 40*(1-e))
     e = ease((t-1.2)/.7); put(fr, card, e, 50*(1-e))
-    p.stdin.write(fr.tobytes())
+    return fr.tobytes()
+
+p = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+with get_context("fork").Pool() as pool:  # кадрлар қатар есептеледі
+    for data in pool.imap(frame, range(n), chunksize=4):
+        p.stdin.write(data)
 p.stdin.close(); sys.exit(p.wait())
